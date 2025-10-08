@@ -35,4 +35,10 @@ return [
         ],
     ],
 
+    'bml' => [
+        'api_key' => env('BML_API_KEY'),
+        'client_id' => env('BML_CLIENT_ID'),
+        'base_url' => env('BML_BASE_URL', 'https://api.uat.merchants.bankofmaldives.com.mv/public'),
+    ],
+
 ];

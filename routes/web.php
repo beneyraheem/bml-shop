@@ -1,5 +1,7 @@
 <?php
 
+use App\Http\Controllers\PaymentController;
+use App\Http\Controllers\WebhookController;
 use Illuminate\Support\Facades\Route;
 use Laravel\Fortify\Features;
 use Livewire\Volt\Volt;
@@ -7,6 +9,14 @@ use Livewire\Volt\Volt;
 Route::get('/', function () {
     return view('welcome');
 })->name('home');
+
+Route::post('/items/{item}/payment', [PaymentController::class, 'createTransaction'])->name('payment.create');
+Route::get('/transactions/{transactionId}', [PaymentController::class, 'getTransaction'])->name('payment.show');
+Route::get('/transactions', [PaymentController::class, 'listTransactions'])->name('payment.list');
+
+Route::post('/webhooks/bml', [WebhookController::class, 'handle'])
+    ->withoutMiddleware([\Illuminate\Foundation\Http\Middleware\VerifyCsrfToken::class])
+    ->name('webhooks.bml');
 
 Route::view('dashboard', 'dashboard')
     ->middleware(['auth', 'verified'])
@@ -29,6 +39,14 @@ Route::middleware(['auth'])->group(function () {
             ),
         )
         ->name('two-factor.show');
+
+    // BML Items routes
+    Volt::route('/items', 'items.index')->name('items.index');
+    Volt::route('/items/{item}', 'items.show')->name('items.show');
+
+    // BML Payments routes
+    Volt::route('/payments', 'payments.index')->name('payments.index');
+    Volt::route('/payments/{payment}', 'payments.show')->name('payments.show');
 });
 
 require __DIR__.'/auth.php';
