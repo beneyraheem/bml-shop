@@ -6,7 +6,8 @@ use App\Services\BmlConnectService;
 use Livewire\Attributes\Url;
 use Livewire\Volt\Component;
 
-new class extends Component {
+new class extends Component
+{
     public Item $item;
 
     #[Url]
@@ -92,10 +93,10 @@ new class extends Component {
                 $this->errorMessage = 'Failed to create payment. Empty response from payment gateway.';
             }
         } catch (\Exception $e) {
-            logger()->error('BML Payment Error: ' . $e->getMessage(), [
+            logger()->error('BML Payment Error: '.$e->getMessage(), [
                 'trace' => $e->getTraceAsString(),
             ]);
-            $this->errorMessage = 'An error occurred: ' . $e->getMessage();
+            $this->errorMessage = 'An error occurred: '.$e->getMessage();
         } finally {
             $this->processing = false;
         }
@@ -103,7 +104,7 @@ new class extends Component {
 
     public function checkTransactionStatus(): void
     {
-        if (!$this->transactionId) {
+        if (! $this->transactionId) {
             return;
         }
 
@@ -132,7 +133,7 @@ new class extends Component {
                     'payment_id' => $payment->id,
                     'state' => $payment->state,
                 ]);
-            } elseif (!$payment) {
+            } elseif (! $payment) {
                 logger()->warning('Payment record not found for transaction', [
                     'transaction_id' => $this->transactionId,
                 ]);
@@ -143,7 +144,7 @@ new class extends Component {
                 'error' => $e->getMessage(),
                 'trace' => $e->getTraceAsString(),
             ]);
-            $this->errorMessage = 'Failed to check transaction status: ' . $e->getMessage();
+            $this->errorMessage = 'Failed to check transaction status: '.$e->getMessage();
         }
     }
 }; ?>

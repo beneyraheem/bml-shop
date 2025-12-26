@@ -8,52 +8,22 @@ uses()->group('unit');
 beforeEach(function () {
     $this->service = new BmlConnectService(
         apiKey: 'test-api-key',
-        clientId: 'test-client-id',
         baseUrl: 'https://api.test.example.com'
     );
 });
 
-test('it generates correct signature', function () {
-    $amount = 2000;
-    $currency = 'MVR';
-
-    $expectedData = "amount={$amount}&currency={$currency}&apiKey=test-api-key";
-    $expectedSignature = base64_encode(sha1($expectedData, true));
-
-    $reflection = new ReflectionClass($this->service);
-    $method = $reflection->getMethod('generateSignature');
-    $method->setAccessible(true);
-
-    $signature = $method->invoke($this->service, $amount, $currency);
-
-    expect($signature)->toBe($expectedSignature);
-});
-
-test('it verifies signature correctly', function () {
-    $amount = 2000;
-    $currency = 'MVR';
-
-    $reflection = new ReflectionClass($this->service);
-    $method = $reflection->getMethod('generateSignature');
-    $method->setAccessible(true);
-
-    $validSignature = $method->invoke($this->service, $amount, $currency);
-
-    expect($this->service->verifySignature($amount, $currency, $validSignature))->toBeTrue();
-    expect($this->service->verifySignature($amount, $currency, 'invalid-signature'))->toBeFalse();
-});
-
 test('it creates transaction with required fields', function () {
     Http::fake([
-        'api.test.example.com/transactions' => Http::response([
+        'api.test.example.com/public/v2/transactions' => Http::response([
             'id' => 'txn_123',
             'amount' => 2000,
             'currency' => 'MVR',
             'state' => 'QR_CODE_GENERATED',
-            'qrCode' => [
+            'url' => 'https://transaction.test.example.com/txn_123',
+            'qr' => [
                 'url' => 'https://example.com/qr.png',
             ],
-        ], 200),
+        ], 201),
     ]);
 
     $result = $this->service->createTransaction(
@@ -66,17 +36,18 @@ test('it creates transaction with required fields', function () {
     expect($result)->toHaveKey('currency', 'MVR');
 
     Http::assertSent(function ($request) {
-        return $request->url() === 'https://api.test.example.com/transactions'
+        return $request->url() === 'https://api.test.example.com/public/v2/transactions'
             && $request->hasHeader('Authorization', 'test-api-key')
+            && $request->hasHeader('Accept', 'application/json')
+            && $request->hasHeader('Content-Type', 'application/json')
             && $request['amount'] === 2000
-            && $request['currency'] === 'MVR'
-            && $request['deviceId'] === 'test-client-id';
+            && $request['currency'] === 'MVR';
     });
 });
 
 test('it creates transaction with optional fields', function () {
     Http::fake([
-        'api.test.example.com/transactions' => Http::response(['id' => 'txn_123'], 200),
+        'api.test.example.com/public/v2/transactions' => Http::response(['id' => 'txn_123'], 201),
     ]);
 
     $this->service->createTransaction(
@@ -85,14 +56,38 @@ test('it creates transaction with optional fields', function () {
         localId: 'local-123',
         customerReference: 'Invoice 123',
         provider: 'bml_epos',
-        redirectUrl: 'https://example.com/return'
+        redirectUrl: 'https://example.com/return',
+        customerId: 'cust_123'
     );
 
     Http::assertSent(function ($request) {
         return $request['localId'] === 'local-123'
             && $request['customerReference'] === 'Invoice 123'
             && $request['provider'] === 'bml_epos'
-            && $request['redirectUrl'] === 'https://example.com/return';
+            && $request['redirectUrl'] === 'https://example.com/return'
+            && $request['customerId'] === 'cust_123';
+    });
+});
+
+test('it creates transaction with tokenization details', function () {
+    Http::fake([
+        'api.test.example.com/public/v2/transactions' => Http::response(['id' => 'txn_123'], 201),
+    ]);
+
+    $this->service->createTransaction(
+        amount: 500,
+        currency: 'MVR',
+        customerId: 'cust_123',
+        tokenizationDetails: [
+            'tokenize' => true,
+            'paymentType' => 'UNSCHEDULED',
+            'recurringFrequency' => 'UNSCHEDULED',
+        ]
+    );
+
+    Http::assertSent(function ($request) {
+        return $request['tokenizationDetails']['tokenize'] === true
+            && $request['tokenizationDetails']['paymentType'] === 'UNSCHEDULED';
     });
 });
 
@@ -100,7 +95,7 @@ test('it retrieves transaction by id', function () {
     $transactionId = 'txn_123';
 
     Http::fake([
-        "api.test.example.com/transactions/{$transactionId}" => Http::response([
+        "api.test.example.com/public/v2/transactions/{$transactionId}" => Http::response([
             'id' => $transactionId,
             'state' => 'CONFIRMED',
         ], 200),
@@ -112,14 +107,14 @@ test('it retrieves transaction by id', function () {
     expect($result)->toHaveKey('state', 'CONFIRMED');
 
     Http::assertSent(function ($request) use ($transactionId) {
-        return $request->url() === "https://api.test.example.com/transactions/{$transactionId}"
+        return $request->url() === "https://api.test.example.com/public/v2/transactions/{$transactionId}"
             && $request->hasHeader('Authorization', 'test-api-key');
     });
 });
 
 test('it lists transactions with pagination', function () {
     Http::fake([
-        'api.test.example.com/transactions*' => Http::response([
+        'api.test.example.com/public/v2/transactions*' => Http::response([
             'count' => 100,
             'items' => [
                 ['id' => 'txn_1'],
@@ -138,3 +133,26 @@ test('it lists transactions with pagination', function () {
             && $request->hasHeader('Authorization', 'test-api-key');
     });
 });
+
+test('it throws exception on failed transaction creation', function () {
+    Http::fake([
+        'api.test.example.com/public/v2/transactions' => Http::response([
+            'message' => 'Invalid API key',
+        ], 401),
+    ]);
+
+    $this->service->createTransaction(
+        amount: 2000,
+        currency: 'MVR'
+    );
+})->throws(\RuntimeException::class, 'Invalid API key');
+
+test('it throws exception on failed transaction retrieval', function () {
+    Http::fake([
+        'api.test.example.com/public/v2/transactions/invalid' => Http::response([
+            'message' => 'Transaction not found',
+        ], 404),
+    ]);
+
+    $this->service->getTransaction('invalid');
+})->throws(\RuntimeException::class, 'Transaction not found');

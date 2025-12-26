@@ -8,7 +8,6 @@ class BmlConnectService
 {
     public function __construct(
         protected string $apiKey,
-        protected string $clientId,
         protected string $baseUrl
     ) {}
 
@@ -18,18 +17,19 @@ class BmlConnectService
         ?string $localId = null,
         ?string $customerReference = null,
         ?string $provider = null,
-        ?string $redirectUrl = null
+        ?string $redirectUrl = null,
+        ?string $webhook = null,
+        ?string $customerId = null,
+        ?array $order = null,
+        ?array $customer = null,
+        ?array $tokenizationDetails = null,
+        ?string $expires = null,
+        ?string $campaignCode = null,
+        ?string $campaignId = null
     ): array {
-        $signature = $this->generateSignature($amount, $currency);
-
         $payload = [
             'amount' => $amount,
             'currency' => $currency,
-            'signature' => $signature,
-            'deviceId' => $this->clientId,
-            'appVersion' => '1.0',
-            'apiVersion' => '2.0',
-            'signMethod' => 'sha1',
         ];
 
         if ($localId) {
@@ -40,6 +40,10 @@ class BmlConnectService
             $payload['customerReference'] = $customerReference;
         }
 
+        if ($customerId) {
+            $payload['customerId'] = $customerId;
+        }
+
         if ($provider !== null) {
             $payload['provider'] = $provider;
         }
@@ -48,11 +52,39 @@ class BmlConnectService
             $payload['redirectUrl'] = $redirectUrl;
         }
 
+        if ($webhook) {
+            $payload['webhook'] = $webhook;
+        }
+
+        if ($order) {
+            $payload['order'] = $order;
+        }
+
+        if ($customer) {
+            $payload['customer'] = $customer;
+        }
+
+        if ($tokenizationDetails) {
+            $payload['tokenizationDetails'] = $tokenizationDetails;
+        }
+
+        if ($expires) {
+            $payload['expires'] = $expires;
+        }
+
+        if ($campaignCode) {
+            $payload['campaignCode'] = $campaignCode;
+        }
+
+        if ($campaignId) {
+            $payload['campaignId'] = $campaignId;
+        }
+
         $response = Http::withHeaders([
             'Authorization' => $this->apiKey,
             'Accept' => 'application/json',
             'Content-Type' => 'application/json',
-        ])->post("{$this->baseUrl}/transactions", $payload);
+        ])->post("{$this->baseUrl}/public/v2/transactions", $payload);
 
         // Log the response for debugging
         logger()->info('BML API Response', [
@@ -77,7 +109,15 @@ class BmlConnectService
         $response = Http::withHeaders([
             'Authorization' => $this->apiKey,
             'Accept' => 'application/json',
-        ])->get("{$this->baseUrl}/transactions/{$transactionId}");
+        ])->get("{$this->baseUrl}/public/v2/transactions/{$transactionId}");
+
+        if (! $response->successful()) {
+            $error = $response->json();
+            throw new \RuntimeException(
+                $error['message'] ?? 'BML API Error',
+                $response->status()
+            );
+        }
 
         return $response->json();
     }
@@ -87,24 +127,18 @@ class BmlConnectService
         $response = Http::withHeaders([
             'Authorization' => $this->apiKey,
             'Accept' => 'application/json',
-        ])->get("{$this->baseUrl}/transactions", [
+        ])->get("{$this->baseUrl}/public/v2/transactions", [
             'page' => $page,
         ]);
 
+        if (! $response->successful()) {
+            $error = $response->json();
+            throw new \RuntimeException(
+                $error['message'] ?? 'BML API Error',
+                $response->status()
+            );
+        }
+
         return $response->json();
-    }
-
-    public function verifySignature(int $amount, string $currency, string $signature): bool
-    {
-        $expectedSignature = $this->generateSignature($amount, $currency);
-
-        return hash_equals($expectedSignature, $signature);
-    }
-
-    protected function generateSignature(int $amount, string $currency): string
-    {
-        $data = "amount={$amount}&currency={$currency}&apiKey={$this->apiKey}";
-
-        return base64_encode(sha1($data, true));
     }
 }
